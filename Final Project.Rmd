@@ -1,0 +1,717 @@
+---
+title: 'Selling Paradise: Predicting Prices for Houses Sold in Miami, Florida in 2016'
+author: 'By Hayden Kirkeide and Ryleigh McGinn'
+date: 'Due: Friday, April 24th by 11:59 PM'
+output:
+  pdf_document: default
+  html_document:
+    df_print: paged
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## Introduction
+
+```{r, echo = FALSE}
+Miami = read.csv("/Users/haydenkirkeidesmacbookair/Downloads/CLEANED_miami_housing_data.csv")
+Miami$avno60plus = as.factor(Miami$avno60plus)
+Miami$month_sold = as.factor(Miami$month_sold)
+Miami$structure_quality = as.factor(Miami$structure_quality)
+
+suppressPackageStartupMessages(library(MASS))
+suppressPackageStartupMessages(library(faraway))
+suppressPackageStartupMessages(library(lmtest))
+suppressPackageStartupMessages(library(olsrr))
+suppressPackageStartupMessages(library(dplyr))
+suppressPackageStartupMessages(library(quantreg))
+suppressWarnings(library(quantreg))
+
+library(MASS)
+library(faraway)
+library(lmtest)
+library(olsrr)
+library(dplyr)
+library(quantreg)
+
+# data splitting
+set.seed(123)
+
+# split the data set in half
+train_ids = sample(1:nrow(Miami), size = nrow(Miami) / 2)
+data_vs = Miami[train_ids,]   # the variable selection data set
+data_inf = Miami[-train_ids,] # the data set used for inference
+```
+
+Miami, Florida is one of the largest growing population centers in the entire world. Pristine beaches, burgeoning nightlife, and expanding work opportunities are all factors in the beacon that allures people of all ages to South Florida. But, as in any other city, all its transplants need somewhere to live.
+
+There's no question about it: housing prices are out of control, and Miami and its surrounding area is no exception to this rule. According to Miami Realtors, among municipalities with at least 20,000 population, the city of Miami had the largest population gain with an increase of 16,337 residents, followed by Port St. Lucie with an increase of 11,880, Hialeah with 6,831, Pembroke Pines with 4,632, Coral Springs with 3,123 and Fort Lauderdale with 2,769 causing a 1.5% increase (Cororaton, 2025). Such evidence supports Miami’s population increase leading to high demand for homes.
+
+The dataset we have called **`Miami`** comes from the publication Machine Learning Applications to Land and Structure Valuation by Drs. Michael Mayer, Steven C. Bourrassa, Martin Hoesli, and Donato Scognamiglio from the Journal of Risk and Financial Management’s April 2022 issue. The Miami dataset used in Case Study #1 of the article includes contains 14,000 observations of properties sold in the year 2016 and was compiled by Dr. Broussard; collected from county tax appraisers and made available by the Florida Department of Revenue, each observation includes geographic coordinates in the form of latitude and longitude, a unique property identifier, distances between important landmarks including Miami’s central business district and the Atlantic Ocean, square footage, any additional value given to the property from the presence of special features such as pools and boat docks, the price the house sold for, the age of the property, and categorical variables that detail the livability and condition of the property (Mayers et al., 2022).
+
+With its recent explosion as a hub for influencers and other trendy occupations despite its aforementioned housing woes, Miami is a popular destination for "transplants" of all incomes, and examining the effect of the aforementioned variables on property that can be purchased is an interesting socioeconomic experiment. The coast can constrain expansion due to limited resources of creating homes near oceans and beaches, but the desirable scenery of the environment drives higher demand for properties located nearby. All the previous factors contribute to creating data-driven analysis that examines Miami housing market trends.
+
+Throughout the course of ***"Selling Paradise"***, we will be applying techniques to examine the relationship between and various features a property has – such as distance from the beach and amenities on the property – in addition to the impact of structural and environmental factors and the pricing of a given house with those features. By modeling the relationship between sale price of a house and various factors chosen through variable selection processes, we can better understand how amenities and environmental factors will influence housing prices as well as create a model that can accurately predict and estimate Miami home values.
+
+Cororaton, Gay. “Miami Ranked No.11 in U.S. for Largest Population Increase.” *Miami Realtors*, 16 May 2025, <https://www.miamirealtors.com/2025/05/16/miami-ranked-no-11-in-u-s-for-largest-population-increase/>. Accessed 03 April 2026.
+
+Mayer, Michael, et al. “Machine learning applications to land and structure valuation.” *Journal of Risk and Financial Management*, vol. 15, no. 5, 20 Apr. 2022, p. 193, <https://doi.org/10.3390/jrfm15050193>.
+
+Broussard, Steven C. “Miami Housing Dataset.” *Kaggle*, 30 Jan. 2022, [www.kaggle.com/datasets/deepcontractor/miami-housing-dataset/data](http://www.kaggle.com/datasets/deepcontractor/miami-housing-dataset/data).
+
+## Regression Analysis
+
+**Cleaning**
+
+First, we started the project by cleaning the data and then truncating the observations from about 13,000 to 1,000 via randomized indices. We then applied the **`avno60plus`** predictor as a binary factor and coerced month_sold to become a factor to account for the twelve months of a year. In addition, for **`structure_quality`**, the original R output resulted in levels 1, 2, 3,4 5 while skipping 3; after further exploration, it was concluded to be a data issue that which no properties in the truncated sample had a structure quality rating of 3.
+
+When cleaning the data, the predictor **`month_sold`** was a **`char`** variable before being coerced into a **`factor`** whose levels include month names and numbers 1-12 in order to retain nominal information without assuming order. This is also intentional for modeling purposes going forward in the analysis, but ordering is not mandatory for applications such as time trends. For applications such as linear time effects such ordered factors would be necessary. We also removed the **`LONGITUDE`** and **`LATITUDE`** coordinate variables as we decided to emphasize distance from social and environmental amenities (i.e. central business district, the ocean, etc.) as opposed to geographical location.
+
+Before model building, the **`Miami`** dataset (`n = 1000`) was split into two equal halves in order to check for proper validation and to avoid over fitting. Using the truncated version of the **`Miami`** dataset for this project, 500 random observations were assigned to the variable selection dataset, denoted as **`data_vs`**, and the other remaining 500 were assigned to the inference dataset, denoted as **`data_inf`**. This created a 50/50 split, and the process will be able to permit predictor selection using the variable selection and confirm subsequent validation on the inference portion, thus yielding unbiased and independent findings. Furthermore, a data split test allows for AIC vs. BIC comparisons and collinearity assessments to discover what drives **`Miami`** sales prices.
+
+Additionally, before starting the process of variable selection, we considered manually removing the variables **`WATER_DIST`** or **`OCEAN_DIST`** from the dataset, but only after comparing AIC/BIC and checking each variable's Variance Inflation Factor (VIF) to assess any possible redundancy.
+
+```{r, echo = FALSE}
+ocean_water_cor = cor(data_vs$WATER_DIST, data_vs$OCEAN_DIST)
+ocean_water_cor
+```
+
+Being that the threshold is **`0.6`** to determine high collinearity, the value **`r round(ocean_water_cor, 2)`** is far below it, thus leading us to conclude that collinearity is not an issue between the variables **`WATER_DIST`** or **`OCEAN_DIST`**. Furthermore, once we decided on the model to use, if the VIF exceeded 5 for either variable, we would confirm that there was in fact redundancy between them.
+
+Following this exploration of potential covariance between **`WATER_DIST`** and **`OCEAN_DIST`**, we began performing our formal variable selection process.
+
+**Model Selection**
+
+The target variable for prediction is **`SALE_PRC`**. A forward stepwise AIC selection using two different starting models were performed:
+
+1.  **`model_start_sq`**: Starting with **`structure_quality`**, **`avno60plus`** and **`structure_quality`**
+
+2.  **`model_start_nosq`**: Starting with only **`structure_quality`** and **`avno60plus`**
+
+```{r, echo = FALSE}
+library(dplyr)
+# Starting Models
+model_start_sq = lm(SALE_PRC ~ avno60plus + structure_quality, data = data_vs)
+model_start_nosq = lm (SALE_PRC ~ avno60plus, data = data_vs)
+
+# Completestepwise with all variables
+model_step_sq = step(model_start_sq, direction = "forward", scope = ~ LND_SQFOOT + TOT_LVG_AREA + SPEC_FEAT_VAL + RAIL_DIST + OCEAN_DIST + WATER_DIST +CNTR_DIST + SUBCNTR_DI + HWY_DIST + age +avno60plus +month_sold + structure_quality, trace = 0)
+model_step_nosq = step(model_start_nosq, direction = "forward", scope = ~ LND_SQFOOT + TOT_LVG_AREA + SPEC_FEAT_VAL + RAIL_DIST + OCEAN_DIST + WATER_DIST + CNTR_DIST + SUBCNTR_DI + HWY_DIST + age + avno60plus + month_sold + structure_quality, trace = 0)
+
+model_ols = lm(SALE_PRC ~ LND_SQFOOT + TOT_LVG_AREA + SPEC_FEAT_VAL 
+           + RAIL_DIST	+ OCEAN_DIST + WATER_DIST +	HWY_DIST 
+           +	age +	avno60plus + structure_quality, data = data_inf)
+
+AIC(model_step_sq, model_step_nosq)
+```
+
+The results are as follows:
+
+| **`model_step_sq`** | **`model_step_nosq`** |
+|------------------------------------|------------------------------------|
+| LND_SQFOOT + TOT_LVG_AREA + SPEC_FEAT_VAL + RAIL_DIST + OCEAN_DIST + WATER_DIST +HWY_DIST + age + avno60plus + structure_quality | LND_SQFOOT + TOT_LVG_AREA + SPEC_FEAT_VAL + RAIL_DIST + OCEAN_DIST + WATER_DIST +HWY_DIST + age + avno60plus + structure_quality |
+
+Both iterations resulted in the same number of predictors, therefore **`structure_quality`** was deemed important.
+
+Furthermore, the aforementioned VIF test was run to test for any problematic variables with a VIF that exceeded 5, indicating signs of collinearity.
+
+```{r, echo = FALSE}
+vif(model_ols)
+```
+
+Examining the results, most of the variables showed low VIF values below 3, indicating no serious collinearity concerns. However, the categorical variable **`structure_quality`** revealed elevated VIF values for several levels such as **`structure_quality2`** (VIF = 5.26) and **`structure_quality4`** (VIF = 6.06). Additionally, **`structure_quality5`** (VIF = 4.93) was determined to be borderline; however, it does not exceed the threshold of 5, suggesting milder signs of collinearity compared to the other levels. Other predictors such as **`LND_SQFOOT`** and **`TOT_LVG_AREA`** showed no collinearity issues. This pattern makes sense as larger properties with more living area tend to have higher structure quality ratings.
+
+**Model Assumptions and Diagnostics**
+
+After fitting the final OLS model, several diagnostic tests were conducted to analyze model assumptions and examine any violations.
+
+```{r, echo = FALSE}
+ols_plot_resid_fit(model_ols)
+```
+
+First, the Residuals vs. Fitted plot revealed a distinct fan-shaped pattern with residuals dispersing outward as fitted values increased. As shown, the residuals fan out as the fitted values increase from \$0 to \$1,500,000. To further analyze, the low fitted values at approximately \$500,000 show the residuals range from -\$500,000 to +\$500,000 and the high fitted values of \$1,500,000 show expanding variance where the residuals range from -\$500,000 to +\$1,500,000. This is evidence of an equal variance violation and one of the signs of heteroscedasticity.
+
+In addition, the residuals show a mild systematic pattern where they tend to be negative at mid-range fitted values and positive at both extremes which suggest the linear model to not completely capture the relationship in its entirety.
+
+```{r,echo = FALSE}
+bptest(model_ols)
+```
+
+The Breusch-Pagan Test was performed for extra precaution. The studentized Breusch-Pagan test for homoscedasticity had a test statistic BP = **98.227** on 12 degrees of freedom and a $p$-value = 1.238e-15.
+
+```{r, echo = FALSE}
+ols_plot_resid_qq(model_ols)
+```
+
+The second test performed was the Normal Q-Q plot. Examining the data visualization, the Q-Q plot residuals follow the line nicely around the middle point of the line, however, it shows significant deviations from the diagonal line, specifically from the lower and upper tails. In other words, the Normal Q-Q plot indicates non-normal distribution.
+
+```{r, echo = FALSE}
+shapiro.test(resid(model_ols))
+```
+
+Furthermore, the Shapiro-Wilk Test was performed, the third test. The test statistic was W= 0.82304 with a $p$-value of \< 2.2e-16, which is approximately zero and far below the 0.05 significance level. Therefore, we reject the null hypothesis ($H_0$), of the normally distributed residuals.
+
+| **Assumption** | **Test** | **Result** | **Violation?** |
+|------------------|------------------|------------------|------------------|
+| Normality | Normal Q-Q Plot and Shapiro-Wilk | $p$ \< 2.2e-16 | Yes |
+| Homoscedasticity | Residuals vs Fitted Plot and Breusch-Pagan | $p$ = 1.238e-15 | Yes |
+
+: Summary of Residual Diagnostic Findings
+
+Next, we checked the dataset for high influence, leverage, and outlier points. We first began by searching for high leverage points.
+
+```{r, echo = FALSE}
+# high leverage
+names(which(hatvalues(model_ols) > 2 * mean(hatvalues(model_ols))))
+```
+
+High leverage points, or observations with unusual combinations of predictor values, were identified using hat values. Observations exceeding the threshold provided were considered high leverage, and as a result there were 23 high leverage points that were identified as high leverage.
+
+We then scanned the dataset for highly influential observations.
+
+```{r, echo = FALSE}
+# highly influential
+names(which(cooks.distance(model_ols) > 4 / nrow(data_inf)))
+```
+
+High influence observations can drastically alter the slope, intercept, and fit of a model and could account for the violations we are currently observing in the OLS model. We found 19 highly influential observations in the inference subset, of which 9 were also identified as points with high leverage.
+
+```{r, echo = FALSE}
+# outliers
+outlier_test_cutoff = function(model_ols, alpha = 0.05) {
+    n = length(resid(model_ols))
+    qt(alpha/(2 * n), df = df.residual(model_ols) - 1, lower.tail = FALSE)
+}
+outlier_test_cutoff(model_ols)
+student_res = rstudent(model_ols)
+ miami_outliers = which(abs(student_res) > outlier_test_cutoff(model_ols))
+print(miami_outliers)
+```
+
+The outlier test we performed yielded 12 outliers, nearly all of which had been noted as either high influence or leverage points in our previous calculations. We set to work removing the higly influential datapoints from our dataset. We verified the validity of removing the highly influential datapoints from our dataset using VIFs.
+
+```{r, echo = FALSE}
+# remove highly influential datapoints
+non_inf_ids = which(cooks.distance(model_ols) <= 4/length(resid(model_ols)))
+
+model_ols_noninf = lm(SALE_PRC ~ LND_SQFOOT + TOT_LVG_AREA + SPEC_FEAT_VAL 
+           + RAIL_DIST	+ OCEAN_DIST + WATER_DIST +	HWY_DIST 
+           +	age +	avno60plus + structure_quality, data = data_inf, subset = non_inf_ids)
+```
+
+Following the removal of influential observations from the inference set, a box-cox test was conducted on the original model as it currently has non-normal residuals and unequal variance; both are evidence of heteroscedasticity.
+
+```{r, echo = FALSE}
+# Box-Cox
+bc = boxcox(model_ols, plotit = TRUE)
+bc$x[which.max(bc$y)]
+```
+
+As shown, $\lambda$ = -0.14, and is extremely close to 0. The value of the optimal lambda suggests the use of a log transformation to increase the chances of elimination signs of heteroscedasticity and non-normality.
+
+```{r, echo = FALSE}
+# confidence interval check
+get_lambda_ci = function(bc, level = 0.95) {
+    # lambda such that 
+    # L(lambda) > L(hat(lambda)) - 0.5 chisq_{1, alpha}
+    CI_values = bc$x[bc$y > max(bc$y) - qchisq(level, 1)/2]
+    
+    # 95 % CI 
+    CI <- range(CI_values) 
+    
+    # label the columns of the CI
+    names(CI) <- c("lower bound","upper bound")
+    
+    CI
+}
+get_lambda_ci(bc, level = 0.95)
+```
+
+The 95% confidence interval for $\lambda$ is [-0.22, -0.10]. While this is still a little outside the scope of what we would consider an apt logarithmic transformation, after testing both an exponential and logarithmic model, the logarithmic model's perception was better than that of the exponential and thus we decided fit the logarithmic model.
+
+```{r, echo = FALSE}
+# model with log transformation
+model_log = lm(log(SALE_PRC) ~ LND_SQFOOT + TOT_LVG_AREA + SPEC_FEAT_VAL 
+           + RAIL_DIST	+ OCEAN_DIST + WATER_DIST +	HWY_DIST 
+           +	age +	avno60plus + structure_quality, 
+           data = data_inf[non_inf_ids,])
+ 
+summary(model_log)
+```
+
+Due to the log transformation being the preferred model, the Residuals vs Fitted Plot was conducted to test for heteroscedasticity.
+
+```{r, echo = FALSE}
+ols_plot_resid_fit(model_log)
+```
+
+Comparing the original model and the log transformation, the log model has vastly improved assumptions for heteroscedasticity. As shown, the fan-shaped pattern has been significantly reduced and the residuals are shown to be more evenly spread across the fitted values. Despite the Breusch-Pagan test suggesting a violation, the data visualization of the plot show the transformation successfully mitigated and dispersed a lot of the heteroscedasticity.
+
+```{r, echo = FALSE}
+ols_plot_resid_qq(model_log)
+```
+
+Furthermore, the log transformation model was tested for normality violations using the Q-Q plot. Compared to the original model, the log transformation model show dramatic improvement. Although the residuals located on the lower and upper end of the tails still deviate from the red slope, it is only mild and less severe compared to the original model. In conclusion, the Q-Q plot for the log-transformed model shows most points are on the diagonal line with only mild deviation from the upper and lower tail ends.
+
+Together, these diagnostic plots show that the log transformation is the preferred model in comparison to the power transformation and the original model. This is due to the log-transformed model successfully addressing the severe heteroscedasticity and non-normality shown in the original model.
+
+In addition, a bootstrap confidence interval was conducted using 2,000 iterations and a Bias-Corrected and Accelerated method that do not rely on normality assumptions. The bootstrap confidence interval approach provides reliable estimates despite the mild violation of normality revealed in the residuals.
+
+```{r, echo = FALSE}
+library(car)
+set.seed(1021)
+Confint(Boot(model_log, R = 2000, method = 'residual'), data = data_inf, subset = non_inf_ids)
+```
+
+The bootstrap intervals confirm the findings from the original model where all predictors except **`LND_SQFOOT`** have 95% confidence intervals that exclude zero which supports the predictors statistical significance. Various examples are shown, such as **`TOT_LVG_AREA`** indicating a positive effect of living area on sale price with a lower bound of 0.000269 and an upper bound of 0.000352. In addition to the confidence interval for **`structure_quality5`** which indicates that high quality properties sell substantially more than baseline properties shown with a lower bound of 0.6066 and an upper bound of 0.8477.
+
+In conclusion, the bootstrap results confirm the robustness of the log-transformed model. The confidence intervals align well with the significance tests from the original model. As a result, the bootstrap results show significant evidence that the key finds from the data are robust to deviations from normality or small sample issues.
+
+## Discussion
+
+The log-transformed model demonstrates an excellent fit with an adjusted $R^2$ = 0.856, meaning the model explains 85.6% of the variance in **`log(SALE_PRC)`** with an F-statistic = **240.3** and a $p$-value of \< 2.2 \* $10^{-16}$ meaning the model is statistically significant and thus the null hypothesis ($H_0$) is rejected. The residual standard error is \~**0.21**, meaning the predictions are off by approximately 21% of on average in log scale.
+
+This model also proves that the most economically significant predictors are living area (**`TOT_LVG_AREA`**), structure quality, noise level (**`avno60plus`**), and age of the home. The model proves this about Miami housing prices by stating a 1,000 square foot increase in living results in a higher sales prices by approximately 30%. Older homes, as old as 10 years, sell for less at approximately 4.9% lower price and quality also causes a significant increase where as the highest quality rating of a level 5 more than doubles those with the lower qualities as such level 1.
+
+In addition, properties where the noise level does not exceed 60 decibels sell for about 51% more than comparable properties that do. Notably, aspects such as locations near water cause increases in price as well as locations away from nuisances such as highways and railroads. According to the model, lot size (**`LND_SQFOOT`**) was not statistically significant after controlling for other predictors.
+
+Since it is not assessed within the bootstrap confidence interval, in order to assess the influence of the **`structure_quality`** variable, we performed an F-test where **`model_start_sq`** is the full model and **`model_start_nosq`** is the restricted model.
+
+```{r, echo = FALSE}
+anova(model_start_nosq, model_start_sq)
+```
+
+With a test statistic F = **76.6** and $p$ value of \< 2.2 \* 10$^{-16}$, we reject the null hypothesis where the coefficient of **`structure_quality`** is set to 0 and conclude that it is statistically significant at the 0.05 level, leading us to conclude that we would prefer the restrictive model.
+
+## Limitations
+
+While we had many limitations when working with our dataset, one of the most glaring the fact that we were not able to fully address the violation of normality. After trying methods such as Weighted Least Squares and finally settling on a logarithmic transformation, we concluded that our dataset was normalized to the best of our ability and drew our conclusions from the logarithmic model. Additionally, as a result of using the bootstrap confidence interval method to draw conclusions, we had to evaluate the significance of the **`structure_quality`** variable with an F-test; this would invalidate our conclusions because the F-test assumes normality of residuals, whereas the bootstrap method makes no such assumption.Thus, the two approaches operate under different inferential frameworks and may not yield comparable results.
+
+Another limitation we had was the possibility that truncating the dataset from 13,000 observations to 1,000 via randomized indices caused a loss of further information and statistical power that could have increased model precision and enhanced significance within the predictors used. Furthermore, structure quality level 3 (**`structure_quality3`**) was absent in our used sample. Although we confirmed this absence was intentional instead of a data cleaning error, the inability to assess an ideally averaged quality property could have skewed the performance and interpretability of our data when assessing the low (1-2) and high (4-5) quality properties. In other words, the gap in the complete interpretation of the structure_quality variable's impact the full spectrum of possible ratings for our data.
+
+Another limitation that challenged the process was that our Q-Q plot in our log-transformed model continuously exhibited deviations the from tail ends of the visualizations, despite massive improvements. In addition, the Residuals vs Fitted Plot demonstrated minor systematic patterns, despite improvement. Conducting addition tests such as the Shapiro-Wilk test and Breusch-Pagan test both concluded with rejecting the null hypothesis, indicating some forms of violations with non-normality and heteroscedasticity. Such persistent violations suggest no simple power transformation can lead to perfect normality and constant variance when using this dataset and future work is encouraged to discover alternate strategies.
+
+Several other variables could be considered to impact the homes located in Miami as well, such as school quality, renovation history, and crimes rates. However to refrain from bias, these predictors were not provided in our dataset. Future work to incorporate these factors could be considered to improve upon the data.
+
+## Conclusions
+
+This regression analysis aimed to identified the key drivers regarding housing prices in Miami using various carefully structured modeling, data visualization, and statistical methods. After a rigorous process of data cleaning, variable selection, diagnostic testing, and refinement of modeling, several conclusions were reached.
+
+**Key Findings**
+
+In regards to the preferred model, the log-transformed model showed a dramatic improvement compared to the original model. The log-transformed model had an $R_a^2$ of 0.8568, meaning it explained 85.6% of the variance in log-transformed sale prices. Notably, the model also demonstrates strong statistical significance, as F = 240.3 with a $p$-value of less than 2.2e-16. The statistics reveal that the following bellow are the most economically driven predictors of Miami housing prices:
+
+1.  Living area (**`TOT_LVG_AREA`**): A 1,000 square foot increase in living area with Miami increases the sales price by around 30%. In other words, living area is our most impactful predictor according to the data.
+
+2.  Structure quality (**`structure_quality`**): The higher the quality of the Miami home, the more it will sell for. This is proven as properties with the highest quality rating sell approximately 77% higher than lower quality homes, ranging from level 1 being the lowest quality and level 5 being the highest. This is shown by the coefficient of 0.7709.
+
+3.  Noise level (**`avno60plus`**): Miami residents and homeowners prefer places without disruption. Evidence shows properties in areas where noise does not exceed 60 decibels (such as aircraft noise) usually sell at a price 38% higher than noisier areas, indicating by the 0.3779 coefficient.
+
+4.  Age: Older houses decrease in price. Each addition year reduces sale prices by approximately 0.5%, and houses older than 10 years decrease their sales by around 4.9%.
+
+5.  Location: Homeowners value places near the water. This is shown as closer proximity to bodies of water (lakes, oceans, beaches, etc.) increase the value of Miami homes. As mentioned about location is correlated with nuisances such as noise, highways and railroads.
+
+    It is worth mentioning, lot size (**`LND_SQFOOT`**) was not statistically significant after controlling for other predictors. We can conclude Miami property values living area and quality compared to the quantity of land size.
+
+**Model Performance**
+
+As mentioned above, the log-transformed model successfully addressed many of the heteroscedasticity and non-normality violations. As shown in the original model, the visualization showed a severe fan-shaped pattern with residuals dispersing outward as fitted values increased; violating linearity and equal variance assumptions. With model refinement using the log-transformed model, the data visualization shows a substantial improvement with notable scatter of residuals and a lack of noticable patterns. Regarding normality tests, the Q-Q plot showed an improvement using the preferred log-transformed model indicating only mild deviations from the tail ends of the slope with majority of the residuals remaining on the line.
+
+In addition, the bootstrap confidence intervals (2,000 iterations, BCa method) showed robustness of the coefficient estimates with intervals excluding zero for all predictors except **`LND_SQFOOT`**, thus supporting the significance test from the original model.
+
+**Variable Importance and Validations**
+
+An F-test was conducted to compare models that included and excluded the predictor structure_quality. With a test-statistic of F=76.6, and a $p$-value less than 2.2e-16, we came to the conclusion that structure quality is statistically significant. Due to its significance the final model, despite its mild, problematic collinearity issues, can be justified. Furthermore, the forward stepwise AIC selection process consistently identified all 12 predictors regardless of starting model, thus providing any form of validation.
+
+**Overall Assessment**
+
+The regression analysis succeeded in identified the notable factors that drive Miami sales in housing, as living area, structure quality, noise exposure, and age being the most important predictors. The log-transformed model provides reliable and thoroughly improved data compared to the original model despite minor violations of normality. In regards to the home buyers, sellers, and policymakers of Miami, Florida, these results show further investments in living space and structural quality cause increase of demand and prices, while homes older in age, familiar with nuisances, further from desirable amenities significantly decrease the value. To address the remaining violations present, further efforts in transformation and quantile regression refinements should be considered. Nonetheless, our approach using a log-transformed model offers plausible and accessible interpretability for understand real estate dynamics in Miami, Florida.
+
+## Additional Work
+
+**Weighted Least Squares**
+
+The Weighted Least Squares method was attempted to address heteroscedasticity within the **`Miami`** dataset.
+
+```{r, echo = FALSE}
+# wls
+model_wts = lm(abs(resid(model_ols)) ~ LND_SQFOOT + TOT_LVG_AREA + SPEC_FEAT_VAL 
+           + RAIL_DIST	+ OCEAN_DIST + WATER_DIST +	HWY_DIST 
+           +	age +	avno60plus + structure_quality, data = data_inf)
+
+# calculate the weights as 1 / (fitted values)^2
+weights = 1 / fitted(model_wts)^2
+
+model_wls = lm(SALE_PRC ~ LND_SQFOOT + TOT_LVG_AREA + SPEC_FEAT_VAL 
+           + RAIL_DIST	+ OCEAN_DIST + WATER_DIST +	HWY_DIST 
+           +	age +	avno60plus + structure_quality, weights = weights, data = data_inf)
+plot(weighted.residuals(model_wls) ~ fitted(model_wls),
+     pch = 20, xlab = 'Fitted Value', ylab = 'Weighted Residual')
+
+abline(h=0, lwd=3, col='steelblue')
+```
+
+The original Residuals vs Fitted plot exhibited a clear fan-shaped pattern, where the spread of the residuals increased and dispersed as fitted values increased. Such a heteroscedastic pattern indicates that the variance of errors grows with larger predicted sales prices and the model is less precise for higher-value properties. Observations with fitted values exceeding \$1,000,000 showed particularly wide residual dispersion, with residuals ranging from -500,000 to over 1,500,000.
+
+In comparison to the Weighted Least Squares, the weighted residual plot demonstrated marked improvement. The fan-shaped pattern was significantly reduced, with weighted residuals showing more consistent spread across all fitted values. In addition, the weighted residuals are more tightly clustered around zero, ranging approximately from -5 to 10 on the weighted scale, with no obvious systematic pattern. After examined the Weighted Residuals vs Fitted plot, one can come to the conclusion that the weighting procedure successfully mitigated the heteroscedasticity violation observed in the original OLS model. However, minor irregularities may remain and transformations could be considered for more reliability**.**
+
+```{r, echo = FALSE}
+# high leverage
+names(which(hatvalues(model_wls) > 2 * mean(hatvalues(model_wls))))
+```
+
+We also tried using the Weighted Least Squares and applying them to find high leverage points, highly influential points by using Cook's Distance, and outlier testing. Regarding the high leverage points as seen above, observations with unusual combinations of predictor values were identified using hat values. Observations exceeding the threshold provided were considered high leverage, and as a result there were 36 identified high leverage points (observations: 300, 327, 375, 380, 385, 481, 489, 520, 531, 556, 616, 620, 639, 701, 739, 746, 798, 803, 805, 807, 831, 892, 897, 898, 901, 940, 950, 951, 963, 964, 971, 972, 973, 978, and 982).
+
+```{r, echo = FALSE}
+# highly influential
+names(which(cooks.distance(model_wls) > 4 / nrow(data_inf)))
+```
+
+In addition, highly influential points were examined using Cook's Distance. While it is important to understand how leverage identifies unusual predictor combinations, it is also important to understand the exact influence and impact an observation has on the regression coefficients. The formula for Cook's Distance is $D_i$ \> $4/n$ with $4/n$ representing the threshold, where $n$ is the number of observations in data_inf. As a result, 26 highly influential points were identified (observations: 28, 42, 63, 68, 79, 300, 616, 620, 622, 639, 701, 739, 746, 798, 807, 831, 897, 950, 957, 964, and 972). It is worth noting the overlap between high leverage points and highly influential points which is expected since influential points usually have high leverage.
+
+```{r, echo = FALSE}
+# outliers
+outlier_test_cutoff = function(model_wls, alpha = 0.05) {
+    n = length(resid(model_wls))
+    qt(alpha/(2 * n), df = df.residual(model_wls) - 1, lower.tail = FALSE)
+}
+outlier_test_cutoff(model_wls)
+student_res = rstudent(model_wls)
+miami_outliers = which(abs(student_res) > outlier_test_cutoff(model_wls))
+print(miami_outliers)
+```
+
+Furthermore, the Bonferroni outliers test was conducted which resulted in a Bonferroni-corrected cutoff of **3.923127**. As a result a total of 16 outliers were detected (observations: 19, 31, 42, 63, 304, 305, 381, 400, 407, 481, 616, 620, 758, 798, 807, 964). In other word's these outliers have unusual sales prices but do not excessively influence the regression coefficients, so their retention rates has minimal impact on inference.
+
+After determining the existence of the aforementioned outliers, highly influential, and high leverage points, we attempted to remove them from the datasets to address the violations that persisted.
+
+```{r, echo = FALSE}
+# remove highly influential datapoints
+non_inf_ids = which(cooks.distance(model_wls) <= 4/length(resid(model_wls)))
+
+model_wls_noninf = lm(SALE_PRC ~ LND_SQFOOT + TOT_LVG_AREA + SPEC_FEAT_VAL 
+           + RAIL_DIST	+ OCEAN_DIST + WATER_DIST +	HWY_DIST 
+           +	age +	avno60plus + structure_quality, data = data_inf, subset = non_inf_ids)
+
+summary(model_wls_noninf) # this is not weighted
+
+# recheck w/ influential datapoints removed
+vif(model_wls_noninf)
+```
+
+We were unfortunately not able to weight a subset with the removed influential observations correctly, resulting in highly inflated VIFs.
+
+```{r, echo = FALSE}
+# remove high leverage datapoints
+no_lev_ids = which(hatvalues(model_wls) <= 2 * mean(hatvalues(model_wls)))
+
+model_wls_nolev = lm(SALE_PRC ~ LND_SQFOOT + TOT_LVG_AREA + SPEC_FEAT_VAL 
+           + RAIL_DIST	+ OCEAN_DIST + WATER_DIST +	HWY_DIST 
+           +	age +	avno60plus + structure_quality, data = data_inf, subset = no_lev_ids)
+
+summary(model_wls_nolev)
+
+# recheck w/ influential datapoints removed
+vif(model_wls_nolev)
+```
+
+Similarly, we were not able to successfully weight a subset with removed high leverage values correctly, resulting again in highly inflated VIFs.
+
+```{r, echo = FALSE}
+ols_plot_resid_fit(model_wls_noninf)
+ols_plot_resid_qq(model_wls_noninf)
+shapiro.test(resid(model_wls_noninf))
+```
+
+Due to the WLS models not performing to standard, testing for heteroscedasticity and non-normality resulted in multiple violations, similar to the ones presented in the original OLS model.
+
+**Exponential Transformation**
+
+```{r, echo = FALSE}
+# model with ^-0.1 transformation
+data_inf$SALE_PRC_exp = data_inf$SALE_PRC ^ (-0.1) 
+
+model_exp = lm(SALE_PRC_exp ~ LND_SQFOOT + TOT_LVG_AREA + SPEC_FEAT_VAL + RAIL_DIST + OCEAN_DIST + WATER_DIST + HWY_DIST + age + avno60plus + structure_quality, data = data_inf, subset = non_inf_ids)
+```
+
+An exponential transformation model was attempted to improve the data set in regards to significance and diagnostic testing. When compared to the original model and log-transformed model, the log-transformed model was vastly preferred.
+
+**LAD Regression**
+
+In addition, to assess whether the OLS results are sensitive to outliers and distributional assumptions, the median quantile regression model was estimated at $\tau$=0.5.
+
+```{r, echo = FALSE, warning = FALSE}
+suppressWarnings(library(quantreg))
+library(quantreg)
+model_lad = rq(SALE_PRC  ~ LND_SQFOOT + TOT_LVG_AREA + SPEC_FEAT_VAL 
+           + RAIL_DIST	+ OCEAN_DIST + WATER_DIST +	HWY_DIST 
+           +	age +	avno60plus + structure_quality, data = data_inf)
+
+summary(model_lad)
+```
+
+The results shown vastly align with the log-transformed model where predictors **`TOT_LVG_AREA`**, **`OCEAN_DIST`**, **`WATER_DIST`**, **`HWY_DIST`**, **`age`**, and **`structure_quality`** are all statistically significant.
+
+## Code Appendix
+
+**Logarithmic Model**
+
+```{r, eval = FALSE}
+# load data, packages, and split data
+
+Miami = read.csv("/Users/haydenkirkeidesmacbookair/Downloads/CLEANED_miami_housing_data.csv")
+Miami$avno60plus = as.factor(Miami$avno60plus)
+Miami$month_sold = as.factor(Miami$month_sold)
+Miami$structure_quality = as.factor(Miami$structure_quality)
+
+suppressPackageStartupMessages(library(MASS))
+suppressPackageStartupMessages(library(faraway))
+suppressPackageStartupMessages(library(lmtest))
+suppressPackageStartupMessages(library(olsrr))
+suppressPackageStartupMessages(library(dplyr))
+suppressPackageStartupMessages(library(quantreg))
+suppressWarnings(library(quantreg))
+
+library(MASS)
+library(faraway)
+library(lmtest)
+library(olsrr)
+library(dplyr)
+library(quantreg)
+
+# data splitting
+set.seed(123)
+
+# split the data set in half
+train_ids = sample(1:nrow(Miami), size = nrow(Miami) / 2)
+data_vs = Miami[train_ids,]   # the variable selection data set
+data_inf = Miami[-train_ids,] # the data set used for inference
+```
+
+```{r, eval = FALSE}
+# evaluate possible correlation between WATER_DIST and OCEAN_DIST
+ocean_water_cor = cor(data_vs$WATER_DIST, data_vs$OCEAN_DIST)
+ocean_water_cor
+```
+
+```{r, eval = FALSE}
+# perform stepwise variable selection w/ AIC
+library(dplyr)
+# Starting Models
+model_start_sq = lm(SALE_PRC ~ avno60plus + structure_quality, data = data_vs)
+model_start_nosq = lm (SALE_PRC ~ avno60plus, data = data_vs)
+
+# Completestepwise with all variables
+model_step_sq = step(model_start_sq, direction = "forward", scope = ~ LND_SQFOOT + TOT_LVG_AREA + SPEC_FEAT_VAL + RAIL_DIST + OCEAN_DIST + WATER_DIST +CNTR_DIST + SUBCNTR_DI + HWY_DIST + age +avno60plus +month_sold + structure_quality, trace = 0)
+model_step_nosq = step(model_start_nosq, direction = "forward", scope = ~ LND_SQFOOT + TOT_LVG_AREA + SPEC_FEAT_VAL + RAIL_DIST + OCEAN_DIST + WATER_DIST + CNTR_DIST + SUBCNTR_DI + HWY_DIST + age + avno60plus + month_sold + structure_quality, trace = 0)
+
+model_ols = lm(SALE_PRC ~ LND_SQFOOT + TOT_LVG_AREA + SPEC_FEAT_VAL 
+           + RAIL_DIST	+ OCEAN_DIST + WATER_DIST +	HWY_DIST 
+           +	age +	avno60plus + structure_quality, data = data_inf)
+
+AIC(model_step_sq, model_step_nosq)
+```
+
+```{r, eval = FALSE}
+# verify VIFs of OLS model
+vif(model_ols)
+```
+
+```{r,eval = FALSE}
+# breush-pagan test on OLS model
+bptest(model_ols)
+```
+
+```{r,eval = FALSE}
+# q-q plot of OLS model
+ols_plot_resid_qq(model_ols)
+```
+
+```{r, eval = FALSE}
+# shapiro-wilkes test on OLS model 
+shapiro.test(resid(model_ols))
+```
+
+```{r, eval = FALSE}
+# high leverage points
+names(which(hatvalues(model_ols) > 2 * mean(hatvalues(model_ols))))
+```
+
+```{r, eval = FALSE}
+# highly influential points
+names(which(cooks.distance(model_ols) > 4 / nrow(data_inf)))
+```
+
+```{r, eval = FALSE}
+# outliers
+outlier_test_cutoff = function(model_ols, alpha = 0.05) {
+    n = length(resid(model_ols))
+    qt(alpha/(2 * n), df = df.residual(model_ols) - 1, lower.tail = FALSE)
+}
+outlier_test_cutoff(model_ols)
+student_res = rstudent(model_ols)
+ miami_outliers = which(abs(student_res) > outlier_test_cutoff(model_ols))
+print(miami_outliers)
+```
+
+```{r, eval = FALSE}
+# remove highly influential datapoints
+non_inf_ids = which(cooks.distance(model_ols) <= 4/length(resid(model_ols)))
+
+model_ols_noninf = lm(SALE_PRC ~ LND_SQFOOT + TOT_LVG_AREA + SPEC_FEAT_VAL 
+           + RAIL_DIST	+ OCEAN_DIST + WATER_DIST +	HWY_DIST 
+           +	age +	avno60plus + structure_quality, data = data_inf, subset = non_inf_ids)
+```
+
+```{r, eval = FALSE}
+# Box-Cox
+bc = boxcox(model_ols, plotit = TRUE)
+bc$x[which.max(bc$y)]
+```
+
+```{r, eval = FALSE}
+# confidence interval check
+get_lambda_ci = function(bc, level = 0.95) {
+    # lambda such that 
+    # L(lambda) > L(hat(lambda)) - 0.5 chisq_{1, alpha}
+    CI_values = bc$x[bc$y > max(bc$y) - qchisq(level, 1)/2]
+    
+    # 95 % CI 
+    CI <- range(CI_values) 
+    
+    # label the columns of the CI
+    names(CI) <- c("lower bound","upper bound")
+    
+    CI
+}
+get_lambda_ci(bc, level = 0.95)
+```
+
+```{r, eval = FALSE}
+# model with log transformation
+model_log = lm(log(SALE_PRC) ~ LND_SQFOOT + TOT_LVG_AREA + SPEC_FEAT_VAL 
+           + RAIL_DIST	+ OCEAN_DIST + WATER_DIST +	HWY_DIST 
+           +	age +	avno60plus + structure_quality, 
+           data = data_inf[non_inf_ids,])
+ 
+summary(model_log)
+```
+
+```{r, eval = FALSE}
+# fitted vs residualss of logarithmic model
+ols_plot_resid_fit(model_log)
+```
+
+```{r, eval = FALSE}
+# q-q plot of logarithmic model
+ols_plot_resid_qq(model_log)
+```
+
+```{r, eval = FALSE}
+# bootstrap confidence interval
+library(car)
+set.seed(1021)
+Confint(Boot(model_log, R = 2000, method = 'residual'), data = data_inf, subset = non_inf_ids)
+```
+
+```{r, eval = FALSE}
+# F-statistic evaluation of structure_quality
+anova(model_start_nosq, model_start_sq)
+```
+
+**Additional Work**
+
+```{r, eval = FALSE}
+# wls
+model_wts = lm(abs(resid(model_ols)) ~ LND_SQFOOT + TOT_LVG_AREA + SPEC_FEAT_VAL 
+           + RAIL_DIST	+ OCEAN_DIST + WATER_DIST +	HWY_DIST 
+           +	age +	avno60plus + structure_quality, data = data_inf)
+
+# calculate the weights as 1 / (fitted values)^2
+weights = 1 / fitted(model_wts)^2
+
+model_wls = lm(SALE_PRC ~ LND_SQFOOT + TOT_LVG_AREA + SPEC_FEAT_VAL 
+           + RAIL_DIST	+ OCEAN_DIST + WATER_DIST +	HWY_DIST 
+           +	age +	avno60plus + structure_quality, weights = weights, data = data_inf)
+plot(weighted.residuals(model_wls) ~ fitted(model_wls),
+     pch = 20, xlab = 'Fitted Value', ylab = 'Weighted Residual')
+
+abline(h=0, lwd=3, col='steelblue')
+```
+
+```{r, eval = FALSE}
+# high leverage points
+names(which(hatvalues(model_wls) > 2 * mean(hatvalues(model_wls))))
+```
+
+```{r, eval = FALSE}
+# highly influential points
+names(which(cooks.distance(model_wls) > 4 / nrow(data_inf)))
+```
+
+```{r, eval = FALSE}
+# outliers
+outlier_test_cutoff = function(model_wls, alpha = 0.05) {
+    n = length(resid(model_wls))
+    qt(alpha/(2 * n), df = df.residual(model_wls) - 1, lower.tail = FALSE)
+}
+outlier_test_cutoff(model_wls)
+student_res = rstudent(model_wls)
+miami_outliers = which(abs(student_res) > outlier_test_cutoff(model_wls))
+print(miami_outliers)
+```
+
+```{r, eval = FALSE}
+# remove highly influential datapoints
+non_inf_ids = which(cooks.distance(model_wls) <= 4/length(resid(model_wls)))
+
+model_wls_noninf = lm(SALE_PRC ~ LND_SQFOOT + TOT_LVG_AREA + SPEC_FEAT_VAL 
+           + RAIL_DIST	+ OCEAN_DIST + WATER_DIST +	HWY_DIST 
+           +	age +	avno60plus + structure_quality, data = data_inf, subset = non_inf_ids)
+
+summary(model_wls_noninf) # this is not weighted
+
+# recheck w/ influential datapoints removed
+vif(model_wls_noninf)
+```
+
+```{r, eval = FALSE}
+# remove high leverage datapoints
+no_lev_ids = which(hatvalues(model_wls) <= 2 * mean(hatvalues(model_wls)))
+
+model_wls_nolev = lm(SALE_PRC ~ LND_SQFOOT + TOT_LVG_AREA + SPEC_FEAT_VAL 
+           + RAIL_DIST	+ OCEAN_DIST + WATER_DIST +	HWY_DIST 
+           +	age +	avno60plus + structure_quality, data = data_inf, subset = no_lev_ids)
+
+summary(model_wls_nolev)
+
+# recheck w/ influential datapoints removed
+vif(model_wls_nolev)
+```
+
+```{r, eval = FALSE}
+# fitted vs. residual and q-q plots of noninfluential WLS model and 
+# shapiro-wilkes eval of noninfluential WLS model
+ols_plot_resid_fit(model_wls_noninf)
+ols_plot_resid_qq(model_wls_noninf)
+shapiro.test(resid(model_wls_noninf))
+```
+
+```{r, echo = FALSE}
+# fit model with ^-0.1 transformation
+data_inf$SALE_PRC_exp = data_inf$SALE_PRC ^ (-0.1) 
+
+model_exp = lm(SALE_PRC_exp ~ LND_SQFOOT + TOT_LVG_AREA + SPEC_FEAT_VAL + RAIL_DIST + OCEAN_DIST + WATER_DIST + HWY_DIST + age + avno60plus + structure_quality, data = data_inf, subset = non_inf_ids)
+```
+
+```{r, eval = FALSE, warning = FALSE}
+# LAD regression
+suppressWarnings(library(quantreg))
+library(quantreg)
+model_lad = rq(SALE_PRC  ~ LND_SQFOOT + TOT_LVG_AREA + SPEC_FEAT_VAL 
+           + RAIL_DIST	+ OCEAN_DIST + WATER_DIST +	HWY_DIST 
+           +	age +	avno60plus + structure_quality, data = data_inf)
+
+summary(model_lad)
+```
